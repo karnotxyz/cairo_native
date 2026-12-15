@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 
 use crate::{
-    pedersen_cache,
+    pedersen_cache, poseidon_cache,
     starknet::{ArrayAbi, Felt252Abi},
     types::{ec_point::NUM_FELTS as EC_POINT_NUM_FELTS, ec_state::NUM_FELTS as EC_STATE_NUM_FELTS},
     utils::{blake_utils, felt_from_slot, BuiltinCosts},
@@ -273,7 +273,12 @@ pub unsafe extern "C" fn cairo_native__libfunc__hades_permutation(
     ];
 
     // Compute Poseidon permutation.
-    starknet_types_core::hash::Poseidon::hades_permutation(&mut state);
+    let input = state;
+    state = poseidon_cache::get(input).unwrap_or_else(|| {
+        starknet_types_core::hash::Poseidon::hades_permutation(&mut state);
+        poseidon_cache::insert(input, state);
+        state
+    });
 
     // Write back the results.
     *op0 = state[0].to_bytes_le();
