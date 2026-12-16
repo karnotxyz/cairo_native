@@ -25,6 +25,7 @@ pub use self::{
 
 mod arch;
 pub mod cache;
+mod cache_counter;
 mod compiler;
 pub mod context;
 pub mod debug;

@@ -1,18 +1,19 @@
 use std::{
     cell::RefCell,
     collections::HashMap,
-    sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
+use crate::cache_counter::Counter;
 use starknet_types_core::felt::Felt;
 
 pub const DEFAULT_PEDERSEN_CACHE_CAPACITY: usize = 8 * 1024;
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static CAPACITY: AtomicUsize = AtomicUsize::new(DEFAULT_PEDERSEN_CACHE_CAPACITY);
-static HITS: AtomicU64 = AtomicU64::new(0);
-static MISSES: AtomicU64 = AtomicU64::new(0);
-static CAPACITY_CLEARS: AtomicU64 = AtomicU64::new(0);
+static HITS: Counter = Counter::new();
+static MISSES: Counter = Counter::new();
+static CAPACITY_CLEARS: Counter = Counter::new();
 
 thread_local! {
     static CACHE: RefCell<HashMap<(Felt, Felt), Felt>> = RefCell::new(HashMap::new());
@@ -55,13 +56,13 @@ pub fn configure_pedersen_cache(config: PedersenCacheConfig) {
 }
 
 pub fn pedersen_cache_metrics() -> PedersenCacheMetrics {
-    let hits = HITS.load(Ordering::Relaxed);
-    let misses = MISSES.load(Ordering::Relaxed);
+    let hits = HITS.total();
+    let misses = MISSES.total();
     PedersenCacheMetrics {
         total_calls: hits.saturating_add(misses),
         hits,
         misses,
-        capacity_clears: CAPACITY_CLEARS.load(Ordering::Relaxed),
+        capacity_clears: CAPACITY_CLEARS.total(),
         capacity: CAPACITY.load(Ordering::Relaxed),
     }
 }
@@ -72,11 +73,11 @@ pub(crate) fn get(lhs: Felt, rhs: Felt) -> Option<Felt> {
     }
     match CACHE.with(|cache| cache.borrow().get(&(lhs, rhs)).copied()) {
         Some(result) => {
-            HITS.fetch_add(1, Ordering::Relaxed);
+            HITS.increment();
             Some(result)
         }
         None => {
-            MISSES.fetch_add(1, Ordering::Relaxed);
+            MISSES.increment();
             None
         }
     }
@@ -94,7 +95,7 @@ pub(crate) fn insert(lhs: Felt, rhs: Felt, result: Felt) {
         }
         if cache.len() >= capacity {
             cache.clear();
-            CAPACITY_CLEARS.fetch_add(1, Ordering::Relaxed);
+            CAPACITY_CLEARS.increment();
         }
         cache.insert((lhs, rhs), result);
     });
